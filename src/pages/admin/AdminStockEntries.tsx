@@ -248,7 +248,7 @@ export default function AdminStockEntries({ onSuccess }: { onSuccess?: () => voi
              if (prod) {
                 newItem.fator_conversao = 1;
                 newItem.unidade_entrada = prod.unidade_base || "un";
-                if (prod.iva !== undefined) {
+                if (prod.iva !== undefined && prod.iva !== null) {
                    newItem.iva = prod.iva;
                 }
              }

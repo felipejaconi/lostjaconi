@@ -85,7 +85,7 @@ export default function AdminProductsPricing() {
       formData.append("nome", p.nome); // required by endpoint in general though some might be omitted
       formData.append("preco", p.preco || "0");
       if (p.preco_custo !== undefined && p.preco_custo !== null) formData.append("preco_custo", p.preco_custo);
-      formData.append("iva", p.iva || "23");
+      formData.append("iva", p.iva !== null && p.iva !== undefined && p.iva !== "" ? String(p.iva) : "23");
       if (p.categoria_id) formData.append("categoria_id", p.categoria_id);
 
       await api.post(`/produtos/${p.id}/update`, formData);
@@ -195,7 +195,7 @@ export default function AdminProductsPricing() {
                            </td>
                            <td className="p-4">
                               <select
-                                 value={p.iva || "23"}
+                                 value={p.iva !== null && p.iva !== undefined && p.iva !== "" ? String(p.iva) : "23"}
                                  onChange={(e) => handlePriceUpdate(p.id, "iva", e.target.value)}
                                  className="w-[80px] bg-black/40 border border-blue-500/30 focus:border-blue-500 rounded-lg px-2 py-2 text-sm text-blue-400 font-bold outline-none"
                               >

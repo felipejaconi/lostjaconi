@@ -335,7 +335,7 @@ export default function AdminReports({ embedded = false }: { embedded?: boolean 
       return p.pedido_itens.reduce((acc: number, item: any) => {
         const qty = Number(item.quantidade || 0);
         const price = Number(item.preco_unitario || 0);
-        const iva = Number(item.produto?.iva !== undefined ? item.produto.iva : 23);
+        const iva = item.produto?.iva !== undefined && item.produto?.iva !== null ? Number(item.produto.iva) : 23;
         return acc + qty * price * (1 + iva / 100);
       }, 0);
     }

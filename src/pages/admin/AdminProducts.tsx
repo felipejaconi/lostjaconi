@@ -210,9 +210,11 @@ export default function AdminProducts() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const data = new FormData();
-    Object.entries(formData).forEach(([key, value]) =>
-      data.append(key, value as string),
-    );
+    Object.entries(formData).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) {
+        data.append(key, String(value));
+      }
+    });
     if (selectedFile) data.append("imagem", selectedFile);
 
     try {
@@ -278,8 +280,16 @@ export default function AdminProducts() {
       
       const data = new FormData();
       Object.entries(product).forEach(([key, value]) => {
-        if (key !== 'imagem_url' && key !== 'categoria_nome' && value !== null) {
-          data.append(key, value as string);
+        if (
+          key !== 'imagem_url' &&
+          key !== 'categoria_nome' &&
+          key !== 'categorias' &&
+          key !== 'product_units' &&
+          key !== 'lotes' &&
+          value !== null &&
+          value !== undefined
+        ) {
+          data.append(key, String(value));
         }
       });
       data.set('categoria_id', categoriaId);
@@ -505,7 +515,7 @@ export default function AdminProducts() {
                                    <span>{Number(p.stock_armazem).toFixed(1).replace('.0', '')} <span className="text-[10px] opacity-70 uppercase tracking-widest ml-1">{p.unidade_base}</span></span>
                                 </div>
                                 <div className="inline-flex items-center justify-center px-3 py-2 rounded-xl text-xs font-black border bg-blue-500/10 text-blue-400 border-blue-500/20">
-                                   IVA {p.iva || "23"}%
+                                   IVA {p.iva !== null && p.iva !== undefined && p.iva !== "" ? p.iva : "23"}%
                                 </div>
                              </div>
                           </td>
@@ -523,7 +533,7 @@ export default function AdminProducts() {
                                      fator_conversao_compra: p.fator_conversao_compra?.toString() || "1",
                                      is_peso_variavel: !!p.is_peso_variavel,
                                      barcode_ean: p.barcode_ean || "",
-                                     iva: p.iva?.toString() || "23",
+                                     iva: p.iva !== null && p.iva !== undefined && p.iva !== "" ? String(p.iva) : "23",
                                    });
                                    setModalOpen(true);
                                  }}
@@ -702,7 +712,7 @@ export default function AdminProducts() {
                              <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-1">
                                IVA (%)
                              </label>
-                             <select required value={formData.iva} onChange={(e) => setFormData({ ...formData, iva: e.target.value })} className="w-full px-4 py-2 bg-[#0a0a0a] border border-white/10 rounded-xl outline-none focus:border-blue-500/50 text-white font-bold text-sm">
+                             <select required value={formData.iva !== null && formData.iva !== undefined && formData.iva !== "" ? String(formData.iva) : "23"} onChange={(e) => setFormData({ ...formData, iva: e.target.value })} className="w-full px-4 py-2 bg-[#0a0a0a] border border-white/10 rounded-xl outline-none focus:border-blue-500/50 text-white font-bold text-sm">
                                <option value="23">23% (Normal)</option>
                                <option value="13">13% (Intermédia)</option>
                                <option value="6">6% (Reduzida)</option>

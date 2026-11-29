@@ -829,9 +829,9 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
                 : Number(item.preco_unitario) || 0;
             const newCusto = rawUnitCost / factor;
             const newIva =
-              item.iva !== null && item.iva !== undefined
+              item.iva !== null && item.iva !== undefined && item.iva !== ""
                 ? Number(item.iva)
-                : Number(prod.iva || 0);
+                : Number(prod.iva ?? 0);
 
             const updateProdData: any = {
               iva: newIva,
@@ -863,13 +863,9 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
             if (newCusto > 0) {
               const oldCusto = Number(prod.preco_custo) || 0;
               const currentPreco = Number(prod.preco) || 0;
-              if (oldCusto > 0 && currentPreco > 0) {
-                const oldIvaRatio = 1 + Number(prod.iva || 0) / 100;
-                const pvpSemIva = currentPreco / oldIvaRatio;
-                const oldMargemPct = (pvpSemIva - oldCusto) / oldCusto;
-                const newPvpSemIva = newCusto * (1 + oldMargemPct);
-                const newIvaRatio = 1 + newIva / 100;
-                const newPvp = newPvpSemIva * newIvaRatio;
+              if (oldCusto > 0 && currentPreco > 0 && Math.abs(newCusto - oldCusto) >= 0.0001) {
+                const oldMargemPct = (currentPreco - oldCusto) / oldCusto;
+                const newPvp = newCusto * (1 + oldMargemPct);
                 updateProdData.preco = Number(newPvp.toFixed(2));
               }
               updateProdData.preco_custo = Number(newCusto.toFixed(4));
@@ -1049,9 +1045,9 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
 
             if (prod) {
               const newIva =
-                item.iva !== null && item.iva !== undefined
+                item.iva !== null && item.iva !== undefined && item.iva !== ""
                   ? Number(item.iva)
-                  : Number(prod.iva || 0);
+                  : Number(prod.iva ?? 0);
               const updateProdData: any = {
                 iva: newIva,
               };
@@ -1085,19 +1081,15 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
                 ]);
               }
 
-              // Atualizar Custo Base e PVP preservando a margem em Margens / Preços
+              // Atualizar Custo Base e PVP preservando a Margem Bruta (ambos sem IVA)
               const newCusto = unitPriceNum / factor;
               if (newCusto > 0) {
                 const oldCusto = Number(prod.preco_custo) || 0;
                 const currentPreco = Number(prod.preco) || 0;
 
-                if (oldCusto > 0 && currentPreco > 0) {
-                  const oldIvaRatio = 1 + Number(prod.iva || 0) / 100;
-                  const pvpSemIva = currentPreco / oldIvaRatio;
-                  const oldMargemPct = (pvpSemIva - oldCusto) / oldCusto;
-                  const newPvpSemIva = newCusto * (1 + oldMargemPct);
-                  const newIvaRatio = 1 + newIva / 100;
-                  const newPvp = newPvpSemIva * newIvaRatio;
+                if (oldCusto > 0 && currentPreco > 0 && Math.abs(newCusto - oldCusto) >= 0.0001) {
+                  const oldMargemPct = (currentPreco - oldCusto) / oldCusto;
+                  const newPvp = newCusto * (1 + oldMargemPct);
                   updateProdData.preco = Number(newPvp.toFixed(2));
                 }
 

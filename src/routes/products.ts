@@ -119,7 +119,7 @@ export function setupProductsRoutes({ app, supabase, authenticateToken, upload, 
         
         if (preco !== undefined && preco !== "") productData.preco = Number(preco);
         if (stock_armazem !== undefined && stock_armazem !== "") productData.stock_armazem = Number(stock_armazem);
-        if (iva !== undefined && iva !== "") productData.iva = Number(iva);
+        if (iva !== undefined && iva !== null && iva !== "") productData.iva = Number(iva);
         if (preco_custo !== undefined && preco_custo !== "") productData.preco_custo = Number(preco_custo);
         if (unidade_venda !== undefined && unidade_venda !== "") productData.unidade_venda = unidade_venda;
         if (fator_conversao_venda !== undefined && fator_conversao_venda !== "") productData.fator_conversao_venda = Number(fator_conversao_venda);
@@ -214,22 +214,28 @@ export function setupProductsRoutes({ app, supabase, authenticateToken, upload, 
         barcode_ean,
       } = req.body;
 
+      const hasCategoriaId = Object.prototype.hasOwnProperty.call(req.body, "categoria_id");
       if (!categoria_id || categoria_id === "null" || categoria_id === "undefined") {
         categoria_id = null;
       }
       const updateData: any = {
         nome,
-        descricao,
-        categoria_id,
-        is_peso_variavel: is_peso_variavel === "true" || is_peso_variavel === true,
-        unidade_base: unidade_base || "un",
-        unidade_compra: unidade_compra || "un",
-        fator_conversao_compra: Number(fator_conversao_compra) || 1,
       };
 
+      if (hasCategoriaId) updateData.categoria_id = categoria_id;
+      if (descricao !== undefined) updateData.descricao = descricao;
+      if (is_peso_variavel !== undefined) {
+        updateData.is_peso_variavel = is_peso_variavel === "true" || is_peso_variavel === true;
+      }
+      if (unidade_base !== undefined && unidade_base !== "") updateData.unidade_base = unidade_base;
+      if (unidade_compra !== undefined && unidade_compra !== "") updateData.unidade_compra = unidade_compra;
+      if (fator_conversao_compra !== undefined && fator_conversao_compra !== "") {
+        updateData.fator_conversao_compra = Number(fator_conversao_compra) || 1;
+      }
+
       if (req.user.role !== "armazem") {
-        updateData.barcode_ean = barcode_ean || null;
-        if (iva !== undefined && iva !== "") updateData.iva = Number(iva);
+        if (barcode_ean !== undefined) updateData.barcode_ean = barcode_ean || null;
+        if (iva !== undefined && iva !== null && iva !== "") updateData.iva = Number(iva);
       }
 
       if (preco !== undefined && preco !== "") updateData.preco = Number(preco);
