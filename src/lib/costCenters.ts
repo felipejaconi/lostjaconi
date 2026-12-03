@@ -13,6 +13,7 @@ const REMOVED_COST_CENTER_KEYS = new Set([
   "lost wind unipessoal",
   "lost wind lda",
   "producao armazem",
+  "producao cozinha",
 ]);
 
 export function isRemovedCostCenterName(value: unknown): boolean {

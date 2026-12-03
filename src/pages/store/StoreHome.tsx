@@ -24,6 +24,7 @@ import api from "../../lib/api";
 import { supabase } from "../../lib/supabase";
 import { OptimizedImage } from "../../components/OptimizedImage";
 import { useAuth } from "../../context/AuthContext";
+import { isProducaoArmazemStore } from "../../lib/categoryUtils";
 
 import { ProductDescriptionModal } from "../../components/ProductDescriptionModal";
 
@@ -135,6 +136,7 @@ export default function StoreHome() {
   }, []);
 
   const navigate = useNavigate();
+  const hideManagementArea = isProducaoArmazemStore(user);
 
   return (
     <div className="h-full flex flex-col p-4 sm:p-6 lg:p-8 gap-4 sm:gap-6 max-w-5xl mx-auto w-full">
@@ -153,7 +155,7 @@ export default function StoreHome() {
         )}
       </div>
 
-      <div className="flex-1 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-6 w-full h-full pb-4">
+      <div className={`flex-1 grid gap-3 sm:gap-4 lg:gap-6 w-full h-full pb-4 ${hideManagementArea ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 lg:grid-cols-4"}`}>
         {/* 1. Pedido Diário */}
         <div 
           onClick={() => navigate('/store/pedido')}
@@ -221,34 +223,36 @@ export default function StoreHome() {
         </div>
 
         {/* 4. A Gerência */}
-        <div 
-          onClick={() => navigate('/store/management')}
-          className="bg-[#0a0a0a] border border-white/10 p-4 sm:p-6 rounded-xl relative overflow-hidden flex flex-col items-center text-center shadow-lg min-h-[160px] lg:min-h-[220px] justify-between transition-all duration-500 opacity-80 cursor-pointer grayscale-[50%] hover:grayscale-0 hover:opacity-100 hover:border-yellow-500/50 group"
-        >
-          {/* Background Watermark Image */}
-          <div className="absolute inset-0 z-0 opacity-10 flex items-center justify-center group-hover:opacity-20 transition-opacity duration-500 pointer-events-none blur-sm">
-            <img 
-              src={`${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/uploads/icon.png`}
-              className="w-48 h-48 object-contain scale-150"
-              alt="Background Logo"
-              crossOrigin="anonymous"
-            />
+        {!hideManagementArea && (
+          <div 
+            onClick={() => navigate('/store/management')}
+            className="bg-[#0a0a0a] border border-white/10 p-4 sm:p-6 rounded-xl relative overflow-hidden flex flex-col items-center text-center shadow-lg min-h-[160px] lg:min-h-[220px] justify-between transition-all duration-500 opacity-80 cursor-pointer grayscale-[50%] hover:grayscale-0 hover:opacity-100 hover:border-yellow-500/50 group"
+          >
+            {/* Background Watermark Image */}
+            <div className="absolute inset-0 z-0 opacity-10 flex items-center justify-center group-hover:opacity-20 transition-opacity duration-500 pointer-events-none blur-sm">
+              <img 
+                src={`${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/uploads/icon.png`}
+                className="w-48 h-48 object-contain scale-150"
+                alt="Background Logo"
+                crossOrigin="anonymous"
+              />
+            </div>
+            
+            <div className="flex flex-col items-center justify-center flex-1 group-hover:-translate-y-1 transition-transform duration-300 w-full relative z-10">
+              <img 
+                src={`${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/uploads/icon.png`}
+                alt="Lost Wind Lda" 
+                className="w-16 h-16 sm:w-20 sm:h-20 lg:w-28 lg:h-28 object-contain transition-all duration-500 mb-2 drop-shadow-[0_0_15px_rgba(255,255,255,0.2)]"
+                crossOrigin="anonymous"
+              />
+              <h3 className="text-white font-semibold text-[13px] sm:text-[15px] lg:text-lg tracking-tight mb-1 leading-tight group-hover:text-yellow-500 transition-colors">A Gerência</h3>
+            </div>
+            
+            <div className="flex items-center gap-1 sm:gap-2 text-[10px] sm:text-xs font-semibold text-slate-500 group-hover:text-yellow-500 mt-2 transition-colors w-full justify-center shrink-0 z-10">
+              Aceder Gerência <ArrowRight className="group-hover:translate-x-1 transition-transform w-3 h-3 sm:w-3.5 sm:h-3.5" />
+            </div>
           </div>
-          
-          <div className="flex flex-col items-center justify-center flex-1 group-hover:-translate-y-1 transition-transform duration-300 w-full relative z-10">
-            <img 
-              src={`${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/uploads/icon.png`}
-              alt="Lost Wind Lda" 
-              className="w-16 h-16 sm:w-20 sm:h-20 lg:w-28 lg:h-28 object-contain transition-all duration-500 mb-2 drop-shadow-[0_0_15px_rgba(255,255,255,0.2)]"
-              crossOrigin="anonymous"
-            />
-            <h3 className="text-white font-semibold text-[13px] sm:text-[15px] lg:text-lg tracking-tight mb-1 leading-tight group-hover:text-yellow-500 transition-colors">A Gerência</h3>
-          </div>
-          
-          <div className="flex items-center gap-1 sm:gap-2 text-[10px] sm:text-xs font-semibold text-slate-500 group-hover:text-yellow-500 mt-2 transition-colors w-full justify-center shrink-0 z-10">
-            Aceder Gerência <ArrowRight className="group-hover:translate-x-1 transition-transform w-3 h-3 sm:w-3.5 sm:h-3.5" />
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

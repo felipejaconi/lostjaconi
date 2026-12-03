@@ -13,6 +13,11 @@ export const CATEGORY_ORDER: string[] = [
 ];
 
 export const PRODUCAO_ARMAZEM_EMAIL = "producao@lostwind.com";
+export const PRODUCAO_COZINHA_EMAIL = "cozinha@lostwind.com";
+export const PRODUCAO_STORE_EMAILS = new Set([
+  PRODUCAO_ARMAZEM_EMAIL,
+  PRODUCAO_COZINHA_EMAIL,
+]);
 
 export function normalizeCategoryText(value?: string | null): string {
   return (value || "")
@@ -36,7 +41,11 @@ export function isProducaoArmazemStore(user?: {
   if (!user) return false;
   const email = (user.email || "").trim().toLowerCase();
   const normName = normalizeCategoryText(user.name);
-  return email === PRODUCAO_ARMAZEM_EMAIL || normName === "producao armazem";
+  return (
+    PRODUCAO_STORE_EMAILS.has(email) ||
+    normName === "producao armazem" ||
+    normName === "producao cozinha"
+  );
 }
 
 export function canAccessProducaoArmazem(user?: {

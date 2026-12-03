@@ -9,6 +9,7 @@ import {
   Routes,
   Route,
   Link,
+  Navigate,
   useNavigate,
   useLocation,
 } from "react-router-dom";
@@ -35,7 +36,11 @@ import api from "../lib/api";
 import { supabase } from "../lib/supabase";
 import Swal from "sweetalert2";
 import { OptimizedImage } from "../components/OptimizedImage";
-import { canAccessProducaoArmazem, isProducaoArmazemCategory } from "../lib/categoryUtils";
+import {
+  canAccessProducaoArmazem,
+  isProducaoArmazemCategory,
+  isProducaoArmazemStore,
+} from "../lib/categoryUtils";
 
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
@@ -105,6 +110,8 @@ export default function StoreDashboard() {
   const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
   const [activeToasts, setActiveToasts] = useState<{id: string, title: string, body: string}[]>([]);
 
+  const hideManagementArea = isProducaoArmazemStore(user);
+
   const sidebarGroups = [
     {
       title: "PAINEL",
@@ -117,7 +124,9 @@ export default function StoreDashboard() {
       items: [
         { to: "/store/pedido", icon: <ShoppingCart size={18} />, label: "NOVO PEDIDO" },
         { to: "/store/historico", icon: <History size={18} />, label: "HISTÓRICO DE PEDIDOS" },
-        { to: "/store/management", icon: <Store size={18} />, label: "A GERÊNCIA" },
+        ...(!hideManagementArea
+          ? [{ to: "/store/management", icon: <Store size={18} />, label: "A GERÊNCIA" }]
+          : []),
       ]
     }
   ];
@@ -577,7 +586,16 @@ export default function StoreDashboard() {
                 />
                 <Route path="/historico" element={<StoreHistory />} />
                 <Route path="/notificacoes" element={<StoreNotifications />} />
-                <Route path="/management" element={<StoreManagement />} />
+                <Route
+                  path="/management"
+                  element={
+                    hideManagementArea ? (
+                      <Navigate to="/store" replace />
+                    ) : (
+                      <StoreManagement />
+                    )
+                  }
+                />
               </Routes>
             </Suspense>
           </ErrorBoundary>

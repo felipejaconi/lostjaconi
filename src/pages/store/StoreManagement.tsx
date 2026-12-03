@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
+import { isProducaoArmazemStore } from "../../lib/categoryUtils";
 import api from "../../lib/api";
 import { supabase } from "../../lib/supabase";
 import { 
@@ -57,9 +59,10 @@ export default function StoreManagement() {
   const [pinInput, setPinInput] = useState("");
   const [expectedPin, setExpectedPin] = useState("0021");
   const [pinError, setPinError] = useState(false);
+  const isBlockedManagement = isProducaoArmazemStore(user);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isBlockedManagement) return;
     
     // Fetch the PIN for the current store
     supabase.from('users').select('manager_pin').eq('id', user.id).single().then(({ data }) => {
@@ -190,6 +193,10 @@ export default function StoreManagement() {
   });
 
   const chartData = Object.values(dailyDataMap);
+
+  if (isBlockedManagement) {
+    return <Navigate to="/store" replace />;
+  }
 
   if (loading) {
     return (
