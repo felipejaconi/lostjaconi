@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { enrichOrdersWithTare, removeOrderTareDraft } from '../lib/wmsTareStore';
 import { withStockBalanceTag } from '../lib/stockMovementBalance';
+import { fetchFaturasFinanceiro } from '../lib/faturasFinanceiro';
 
 export function setupOrdersRoutes({ app, supabase, authenticateToken, upload, uploadToSupabase, JWT_SECRET, cache }: any) {
   // Orders
@@ -773,13 +774,18 @@ export function setupOrdersRoutes({ app, supabase, authenticateToken, upload, up
         const diff = startOfWeek.getDate() - day + (day === 0 ? -6 : 1);
         startOfWeek.setDate(diff);
 
-        let startOfMonth = new Date(agora.getFullYear(), agora.getMonth(), 1);
-        let endOfMonth = new Date(agora.getFullYear(), agora.getMonth() + 1, 1);
-        
-        if (req.query.month !== undefined && req.query.year !== undefined) {
-           startOfMonth = new Date(Number(req.query.year), Number(req.query.month), 1);
-           endOfMonth = new Date(Number(req.query.year), Number(req.query.month) + 1, 1);
-        }
+        const targetYear =
+          req.query.year !== undefined ? Number(req.query.year) : agora.getFullYear();
+        const targetMonth0 =
+          req.query.month !== undefined ? Number(req.query.month) : agora.getMonth();
+
+        const startOfMonth = new Date(targetYear, targetMonth0, 1);
+        const endOfMonth = new Date(targetYear, targetMonth0 + 1, 1);
+
+        const targetMonth1 = targetMonth0 + 1;
+        const lastDayOfMonth = new Date(Date.UTC(targetYear, targetMonth1, 0)).getUTCDate();
+        const startDateStr = `${targetYear}-${String(targetMonth1).padStart(2, "0")}-01`;
+        const endDateStr = `${targetYear}-${String(targetMonth1).padStart(2, "0")}-${String(lastDayOfMonth).padStart(2, "0")}`;
 
         if (startOfWeek < startOfMonth) startOfWeek.setTime(startOfMonth.getTime());
         const startOfPreviousMonth = new Date(startOfMonth.getFullYear(), startOfMonth.getMonth() - 1, 1);
@@ -788,8 +794,8 @@ export function setupOrdersRoutes({ app, supabase, authenticateToken, upload, up
         const earliestDate = new Date(Math.min(startOfMonth.getTime(), startOfPreviousMonth.getTime(), startOfWeek.getTime(), startOfDay.getTime()));
         const latestDate = new Date(Math.max(endOfMonth.getTime(), agora.getTime() + 86400000));
 
-        // Fetch stores, orders (with targeted date filter & lean columns) and faturas in parallel
-        const [storesRes, ordersRes, faturasRes] = await Promise.all([
+        // Fetch stores, orders, financial invoices (centro de custo) and legacy expense invoices in parallel
+        const [storesRes, ordersRes, finFaturasRes, legFaturasRes] = await Promise.all([
           supabase
             .from("users")
             .select("id, name")
@@ -801,11 +807,17 @@ export function setupOrdersRoutes({ app, supabase, authenticateToken, upload, up
             .gte("created_at", earliestDate.toISOString())
             .lt("created_at", latestDate.toISOString())
             .order("created_at", { ascending: false }),
+          fetchFaturasFinanceiro(supabase, {
+            startDate: startDateStr,
+            endDate: endDateStr,
+            includeRelations: false,
+          }),
           supabase
             .from("faturas")
-            .select("tipo, descrição, valor_total")
-            .gte("data_emissao", startOfMonth.toISOString().split("T")[0])
-            .lt("data_emissao", endOfMonth.toISOString().split("T")[0])
+            .select("id, tipo, descrição, valor_total")
+            .like("tipo", "despesa_%")
+            .gte("data_emissao", startDateStr)
+            .lte("data_emissao", endDateStr),
         ]);
 
         if (ordersRes.error) throw ordersRes.error;
@@ -813,9 +825,19 @@ export function setupOrdersRoutes({ app, supabase, authenticateToken, upload, up
 
         const stores = storesRes.data || [];
         const orders = ordersRes.data || [];
-        const faturas = faturasRes.data || [];
+        const finFaturas = finFaturasRes.rows || [];
+        const legFaturas = (!legFaturasRes.error && Array.isArray(legFaturasRes.data)) ? legFaturasRes.data : [];
+
+        const normalizeStoreKey = (val: unknown) =>
+          String(val || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase()
+            .replace(/\s+/g, " ")
+            .trim();
 
         const consumption: any = {};
+        const storeIdByNormName = new Map<string, string>();
         
         (stores || []).forEach((store: any) => {
            consumption[store.id] = {
@@ -830,6 +852,10 @@ export function setupOrdersRoutes({ app, supabase, authenticateToken, upload, up
               totalHistorico: 0,
               numPedidos: 0,
            };
+           const normName = normalizeStoreKey(store.name);
+           if (normName && !storeIdByNormName.has(normName)) {
+             storeIdByNormName.set(normName, String(store.id));
+           }
         });
 
         (orders || []).forEach((order: any) => {
@@ -881,16 +907,53 @@ export function setupOrdersRoutes({ app, supabase, authenticateToken, upload, up
               consumption[storeId].mesAnterior += total;
           }
         });
-        
-        (faturas || []).forEach((f: any) => {
+
+        const seenExpenseIds = new Set<string>();
+
+        // 1. Somar custos das faturas do Financeiro por Centro de Custo / Loja
+        finFaturas.forEach((f: any) => {
+          if (
+            !f ||
+            f.status_pagamento === "em_conferencia" ||
+            f.tipo === "entrada_stock" ||
+            f.tipo === "compra"
+          ) {
+            return;
+          }
+          const val = Number(f.valor_total || 0);
+          if (val <= 0) return;
+
+          const fLojaId = f.loja_id ? String(f.loja_id).trim() : "";
+          const fCentroCusto = f.centro_custo ? String(f.centro_custo).trim() : "";
+
+          let targetStoreId = "";
+          if (fLojaId && consumption[fLojaId]) {
+            targetStoreId = fLojaId;
+          } else if (fCentroCusto) {
+            const matchedId = storeIdByNormName.get(normalizeStoreKey(fCentroCusto));
+            if (matchedId && consumption[matchedId]) {
+              targetStoreId = matchedId;
+            }
+          }
+
+          if (targetStoreId && consumption[targetStoreId]) {
+            if (f.id) seenExpenseIds.add(String(f.id));
+            consumption[targetStoreId].despesasMensal =
+              Math.round((consumption[targetStoreId].despesasMensal + val) * 100) / 100;
+          }
+        });
+
+        // 2. Fallback para despesas legadas (tipo 'despesa_%') não incluídas no financeiro
+        legFaturas.forEach((f: any) => {
+          if (!f || (f.id && seenExpenseIds.has(String(f.id)))) return;
           if (f.tipo && f.tipo.startsWith("despesa_") && f.descrição) {
             try {
               const desc = typeof f.descrição === "string" ? JSON.parse(f.descrição) : f.descrição;
-              if (desc?.loja_id) {
-                const storeId = desc.loja_id;
-                if (consumption[storeId]) {
-                   consumption[storeId].despesasMensal += Number(f.valor_total || 0);
-                }
+              const storeId = desc?.loja_id ? String(desc.loja_id).trim() : "";
+              const val = Number(f.valor_total || 0);
+              if (storeId && consumption[storeId] && val > 0) {
+                consumption[storeId].despesasMensal =
+                  Math.round((consumption[storeId].despesasMensal + val) * 100) / 100;
               }
             } catch (e) {}
           }

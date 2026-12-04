@@ -224,7 +224,8 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
         k.startsWith("admin_financial_pedidos") ||
         k.startsWith("admin_faturas") ||
         k.startsWith("admin_reports_summary_metrics") ||
-        k.startsWith("admin_chart_data")
+        k.startsWith("admin_chart_data") ||
+        k.startsWith("admin_analytics_consumo_")
     );
     if (finPedidosKeys.length > 0) cache.del(finPedidosKeys);
     cache.del("admin_stats");
