@@ -235,7 +235,7 @@ export default function AdminStockEntries({ onSuccess }: { onSuccess?: () => voi
 
   const safeDecimal = (val: any): Decimal | null => {
     if (val === null || val === undefined || val.toString().trim() === '') return null;
-    try { return new Decimal(val); } catch (e) { return null; }
+    try { return new Decimal(val.toString().trim().replace(',', '.')); } catch (e) { return null; }
   };
 
   const updateItem = (id: number, field: string, value: any) => {
@@ -550,7 +550,7 @@ export default function AdminStockEntries({ onSuccess }: { onSuccess?: () => voi
                                                    preco_unitario: unitP,
                                                    total_liquido: calcLiq,
                                                    fator_conversao: it.fator_conversao || 1,
-                                                   unidade_entrada: it.unidade_entrada || it.produto?.unidade_base || "un",
+                                                   unidade_entrada: it.unidade_compra || it.unidade_entrada || it.produto?.unidade_base || "un",
                                                    iva: (it.iva !== null && it.iva !== undefined) ? it.iva : (it.produto?.iva ?? 23)
                                                 };
                                              }));
@@ -711,7 +711,7 @@ export default function AdminStockEntries({ onSuccess }: { onSuccess?: () => voi
                                  <input 
                                     type="number"
                                     min="0"
-                                    step="0.001"
+                                    step="any"
                                     value={item.quantidade}
                                     onChange={e => {
                                        const val = e.target.value;
@@ -1120,7 +1120,7 @@ export default function AdminStockEntries({ onSuccess }: { onSuccess?: () => voi
                             </span>
                            </div>
                            <input 
-                              type="number" min="0.001" step="0.001"
+                              type="number" min="0" step="any"
                               value={item.quantidade}
                               onChange={e => updateItem(item.id, 'quantidade', e.target.value)}
                               className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-100 focus:border-emerald-500/50 outline-none transition-colors"

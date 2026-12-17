@@ -69,6 +69,7 @@ let financialCache: {
 } | null = null;
 
 let summaryCache: any = null;
+let financialCacheUserId: string | null = null;
 
 const DEFAULT_FATURAS_FILTER = {
   texto: "",
@@ -230,8 +231,14 @@ export default function AdminFinancial() {
   }, []);
 
   useEffect(() => {
+    const uid = user?.id ? String(user.id) : null;
+    if (financialCacheUserId && financialCacheUserId !== uid) {
+      summaryCache = null;
+      financialCache = null;
+    }
+    financialCacheUserId = uid;
     fetchSummary();
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     if (activeTab !== "dashboard") {

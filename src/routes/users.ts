@@ -1,14 +1,18 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { isDemoPresentationUser } from '../lib/demoPresentation';
 
 export function setupUsersRoutes({ app, supabase, authenticateToken, upload, uploadToSupabase, JWT_SECRET, cache }: any) {
   // Users Management (Admin)
   app.get("/api/admin/users", authenticateToken, async (req: any, res) => {
     if (!["admin", "armazem"].includes(req.user.role)) return res.sendStatus(403);
     try {
+      const filterVisible = (list: any[]) =>
+        (list || []).filter((u: any) => !isDemoPresentationUser(u));
+
       const cached = cache.get("admin_users");
-      if (cached) return res.json(cached);
+      if (cached) return res.json(filterVisible(cached as any[]));
       let query = supabase
         .from("users")
         .select(
@@ -32,7 +36,7 @@ export function setupUsersRoutes({ app, supabase, authenticateToken, upload, upl
 
       if (error) throw error;
       cache.set("admin_users", rows);
-      res.json(rows);
+      res.json(filterVisible(rows || []));
     } catch (error: any) {
       console.error("Erro ao buscar utilizadores:", error);
       res

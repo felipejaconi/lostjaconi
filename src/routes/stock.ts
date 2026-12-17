@@ -5,6 +5,7 @@ import {
   withStockBalanceTag,
   enrichMovementsWithStockBalance,
 } from '../lib/stockMovementBalance';
+import { saveFaturaExactQuantities } from '../lib/faturaItemQtyStore';
 
 export function setupStockRoutes({ app, supabase, authenticateToken, upload, uploadToSupabase, JWT_SECRET, cache }: any) {
   // Manual stock entry (Invoice / Purchase)
@@ -85,6 +86,8 @@ export function setupStockRoutes({ app, supabase, authenticateToken, upload, upl
 
       // Regista apenas os itens da fatura para conferência no Check de Faturas
       // (O stock do armazém e os custos/margens/preços só são atualizados quando o Admin aprovar no Check de Faturas)
+      const exactQtyEntries: Array<{ id: string | number; quantidade: number }> = [];
+
       for (const item of items) {
         if (!item.produto_id || !item.quantidade) continue;
 
@@ -108,6 +111,8 @@ export function setupStockRoutes({ app, supabase, authenticateToken, upload, upl
           const vLiquido_item = item.valor_liquido !== undefined ? Number(item.valor_liquido) : q_item * c_unitario;
           const vIva_item = item.valor_iva !== undefined ? Number(item.valor_iva) : vLiquido_item * (iva_percent / 100);
           const vTotal_item = item.valor_total !== undefined ? Number(item.valor_total) : vLiquido_item + vIva_item;
+          const fatorConversao = Number(item.fator_conversao) || 1;
+          const unidadeCompra = item.unidade_compra || item.unidade_entrada || prodData?.unidade_base || "un";
 
           const baseItem = {
             fatura_id,
@@ -120,57 +125,100 @@ export function setupStockRoutes({ app, supabase, authenticateToken, upload, upl
             valor_total: vTotal_item,
           };
 
-          // 1. Tenta com todas as colunas reais de fatura_itens (incluindo fator_conversao e unidade_entrada)
-          let { error: fError } = await supabase.from("fatura_itens").insert([
-            {
-              ...baseItem,
-              fator_conversao: item.fator_conversao || 1,
-              unidade_entrada: item.unidade_entrada || prodData?.unidade_base || "un",
-            },
-          ]);
-
-          // 2. Fallback preservando valor_liquido, valor_iva, valor_total e preco_custo
-          if (fError) {
-            const { error: err2 } = await supabase.from("fatura_itens").insert([baseItem]);
-            fError = err2;
-          }
-
-          // 3. Fallback caso quantidade exija inteiro, mas mantendo valor_liquido / valor_iva / valor_total
-          if (fError) {
-            const { error: err3 } = await supabase.from("fatura_itens").insert([
+          // 1. Tenta inserir com quantidade decimal exata e colunas fator_conversao / unidade_compra
+          let insertedRes = await supabase
+            .from("fatura_itens")
+            .insert([
               {
                 ...baseItem,
-                quantidade: Math.round(q_item),
+                fator_conversao: fatorConversao,
+                unidade_compra: unidadeCompra,
               },
-            ]);
-            fError = err3;
+            ])
+            .select("id")
+            .single();
+
+          // 2. Fallback preservando quantidade decimal exata sem colunas de unidade extras
+          if (insertedRes.error) {
+            insertedRes = await supabase.from("fatura_itens").insert([baseItem]).select("id").single();
           }
 
-          // 4. Fallback legado mínimo
-          if (fError) {
-            console.error("Error creating fatura item with valor_liquido columns, trying legacy fallback:", fError.message || fError);
-            const { error: fError4 } = await supabase.from("fatura_itens").insert([
-              {
-                fatura_id,
-                produto_id: item.produto_id,
-                quantidade: Math.round(q_item),
-                preco_custo: c_unitario,
-                iva: iva_percent,
-              },
-            ]);
-            if (fError4) {
-              await supabase.from("fatura_itens").insert([
+          // 3. Fallback caso a coluna fatura_itens.quantidade no Postgres seja integer:
+          // mantém fator_conversao, unidade_compra e valores financeiros exatos, e guarda o decimal no store exato
+          if (insertedRes.error) {
+            insertedRes = await supabase
+              .from("fatura_itens")
+              .insert([
+                {
+                  ...baseItem,
+                  quantidade: Math.round(q_item),
+                  fator_conversao: fatorConversao,
+                  unidade_compra: unidadeCompra,
+                },
+              ])
+              .select("id")
+              .single();
+          }
+
+          // 4. Fallback integer sem colunas extras
+          if (insertedRes.error) {
+            insertedRes = await supabase
+              .from("fatura_itens")
+              .insert([
+                {
+                  ...baseItem,
+                  quantidade: Math.round(q_item),
+                },
+              ])
+              .select("id")
+              .single();
+          }
+
+          // 5. Fallback legado mínimo
+          if (insertedRes.error) {
+            console.error(
+              "Error creating fatura item with valor_liquido columns, trying legacy fallback:",
+              insertedRes.error.message || insertedRes.error
+            );
+            insertedRes = await supabase
+              .from("fatura_itens")
+              .insert([
                 {
                   fatura_id,
                   produto_id: item.produto_id,
                   quantidade: Math.round(q_item),
-                  preco_unitario: c_unitario,
+                  preco_custo: c_unitario,
                   iva: iva_percent,
                 },
-              ]);
+              ])
+              .select("id")
+              .single();
+
+            if (insertedRes.error) {
+              insertedRes = await supabase
+                .from("fatura_itens")
+                .insert([
+                  {
+                    fatura_id,
+                    produto_id: item.produto_id,
+                    quantidade: Math.round(q_item),
+                    preco_unitario: c_unitario,
+                    iva: iva_percent,
+                  },
+                ])
+                .select("id")
+                .single();
             }
           }
+
+          if (insertedRes.data?.id != null) {
+            exactQtyEntries.push({ id: insertedRes.data.id, quantidade: q_item });
+          }
         }
+      }
+
+      if (fatura_id && exactQtyEntries.length > 0) {
+        await saveFaturaExactQuantities(fatura_id, exactQtyEntries, supabase, cache);
       }
 
       // Invalidate faturas cache to reflect pending conference invoice immediately

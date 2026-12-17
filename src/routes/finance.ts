@@ -13,6 +13,13 @@ import {
 } from '../lib/faturasFinanceiro';
 import { withStockBalanceTag } from '../lib/stockMovementBalance';
 import { isRemovedCostCenterName } from '../lib/costCenters';
+import {
+  getFaturaExactQtyMap,
+  saveFaturaExactQuantities,
+  removeFaturaExactQuantities,
+  enrichFaturaItemsWithExactQty,
+  enrichFaturasWithExactQty,
+} from '../lib/faturaItemQtyStore';
 
 export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, uploadToSupabase, JWT_SECRET, cache }: any) {
 
@@ -91,6 +98,8 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
       let query = supabase
         .from('fatura_itens')
         .select(`
+          id,
+          fatura_id,
           produto_id,
           quantidade,
           preco_custo,
@@ -114,6 +123,8 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
 
       if (error) throw error;
 
+      const exactQtyMap = await getFaturaExactQtyMap(supabase, cache);
+
       // Group by produto_id to get aggregated stats (e.g. latest price, total quantity bought)
       const productsMap = new Map();
       for (const item of (data || [])) {
@@ -129,7 +140,12 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
             });
          }
          const p = productsMap.get(pid);
-         p.quantidade_total += Number(item.quantidade);
+         const exactQty =
+           item.id != null && item.fatura_id != null
+             ? exactQtyMap[String(item.fatura_id)]?.items?.[String(item.id)]
+             : undefined;
+         const resolvedQty = typeof exactQty === "number" && Number.isFinite(exactQty) ? exactQty : Number(item.quantidade);
+         p.quantidade_total += resolvedQty;
          
          const currentItemDate = Array.isArray(item.faturas) ? item.faturas[0]?.data_emissao : item.faturas?.data_emissao;
          if (currentItemDate && (!p.ultima_compra || new Date(currentItemDate) > new Date(p.ultima_compra))) {
@@ -154,6 +170,8 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
       let query = supabase
         .from('fatura_itens')
         .select(`
+          id,
+          fatura_id,
           preco_custo,
           quantidade,
           faturas!inner (
@@ -176,6 +194,8 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
 
       if (error) throw error;
 
+      const exactQtyMap = await getFaturaExactQtyMap(supabase, cache);
+
       // Group by fornecedor_id
       const suppliersMap = new Map();
       for (const item of (data || [])) {
@@ -196,7 +216,12 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
          }
          
          const s = suppliersMap.get(fid);
-         s.quantidade_total += Number(item.quantidade);
+         const exactQty =
+           item.id != null && item.fatura_id != null
+             ? exactQtyMap[String(item.fatura_id)]?.items?.[String(item.id)]
+             : undefined;
+         const resolvedQty = typeof exactQty === "number" && Number.isFinite(exactQty) ? exactQty : Number(item.quantidade);
+         s.quantidade_total += resolvedQty;
          
          const itemDate = new Date(faturasObj.data_emissao);
          const sDate = s.ultima_compra ? new Date(s.ultima_compra) : null;
@@ -423,8 +448,9 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
         }
         return f;
       });
-      cache.set(cacheKey, mapped, 60);
-      res.json(mapped);
+      const enrichedFaturas = await enrichFaturasWithExactQty(mapped, supabase, cache);
+      cache.set(cacheKey, enrichedFaturas, 60);
+      res.json(enrichedFaturas);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -788,7 +814,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
 
       if (fetchErr) throw fetchErr;
 
-      const list = pendingList || [];
+      const list = await enrichFaturasWithExactQty(pendingList || [], supabase, cache);
       for (const fat of list) {
         let stockAlreadyApplied = false;
         const { data: refMovs } = await supabase
@@ -840,7 +866,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
 
             if (qtyBase > 0) {
               const beforeStock = Number(prod.stock_armazem) || 0;
-              const afterStock = Math.round((beforeStock + qtyBase) * 1000) / 1000;
+              const afterStock = Math.round((beforeStock + qtyBase) * 10000) / 10000;
               updateProdData.stock_armazem = afterStock;
 
               await supabase.from("movimentacoes_stock").insert([
@@ -849,7 +875,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
                   tipo: "entrada",
                   quantidade: qtyBase,
                   display_qty: Number(item.quantidade) || 0,
-                  display_unit: item.unidade_entrada || prod.unidade_base || "un",
+                  display_unit: item.unidade_compra || item.unidade_entrada || prod.unidade_base || "un",
                   unidade: prod.unidade_base || "un",
                   motivo: withStockBalanceTag(
                     `Fatura #${fat.numero_fatura} aprovada no Check de Faturas [ref:${fat.id}]`,
@@ -939,11 +965,12 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
         }
       }
 
-      const { data: existingItems } = await supabase
+      const { data: rawExistingItems } = await supabase
         .from("fatura_itens")
-        .select("id, produto_id, quantidade, fator_conversao, unidade_entrada")
+        .select("id, produto_id, quantidade, fator_conversao, unidade_compra")
         .eq("fatura_id", faturaId);
 
+      const existingItems = await enrichFaturaItemsWithExactQty(faturaId, rawExistingItems || [], supabase, cache);
       const oldItemsMap = new Map((existingItems || []).map((it: any) => [String(it.id), it]));
 
       // 1. Atualizar cabeçalho da Fatura (marca como aprovada/conferida)
@@ -966,12 +993,14 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
 
       // 2. Processar Itens (Atualizar/Inserir itens e aplicar entrada de stock + margem/preço)
       const processedItemIds = new Set<string>();
+      const updatedExactEntries: Array<{ id: string | number; quantidade: number }> = [];
+
       if (itens && Array.isArray(itens)) {
         for (const item of itens) {
           const oldItem = item.id ? (oldItemsMap.get(String(item.id)) as any) : null;
           const resolvedProdutoId = item.produto_id || oldItem?.produto_id || null;
           const factor = Number(item.fator_conversao) || Number(oldItem?.fator_conversao) || 1;
-          const unitEntrada = item.unidade_entrada || oldItem?.unidade_entrada || "un";
+          const unitEntrada = item.unidade_compra || item.unidade_entrada || oldItem?.unidade_compra || oldItem?.unidade_entrada || "un";
           const qtyNum = Number(item.quantidade) || 0;
           const unitPriceNum = Number(item.preco_unitario) || 0;
 
@@ -985,7 +1014,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
             valor_total: item.valor_total,
             preco_custo: unitPriceNum,
             fator_conversao: factor,
-            unidade_entrada: unitEntrada,
+            unidade_compra: unitEntrada,
           };
 
           let qtyToApplyBase = 0;
@@ -1002,18 +1031,41 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
 
             const { error: updErr } = await supabase.from("fatura_itens").update(itemPayload).eq("id", item.id);
             if (updErr) {
-              const fallbackPayload = {
-                quantidade: Math.round(qtyNum),
-                iva: item.iva,
-                preco_custo: unitPriceNum,
-                valor_liquido: item.valor_liquido,
-                valor_iva: item.valor_iva,
-                valor_total: item.valor_total,
-              };
-              await supabase.from("fatura_itens").update(fallbackPayload).eq("id", item.id);
+              const { error: updIntErr } = await supabase
+                .from("fatura_itens")
+                .update({
+                  ...itemPayload,
+                  quantidade: Math.round(qtyNum),
+                })
+                .eq("id", item.id);
+
+              if (updIntErr) {
+                const fallbackPayload = {
+                  quantidade: Math.round(qtyNum),
+                  iva: item.iva,
+                  preco_custo: unitPriceNum,
+                  valor_liquido: item.valor_liquido,
+                  valor_iva: item.valor_iva,
+                  valor_total: item.valor_total,
+                };
+                await supabase.from("fatura_itens").update(fallbackPayload).eq("id", item.id);
+              }
             }
+            updatedExactEntries.push({ id: item.id, quantidade: qtyNum });
           } else {
             let insertRes = await supabase.from("fatura_itens").insert([itemPayload]).select("id").single();
+            if (insertRes.error) {
+              insertRes = await supabase
+                .from("fatura_itens")
+                .insert([
+                  {
+                    ...itemPayload,
+                    quantidade: Math.round(qtyNum),
+                  },
+                ])
+                .select("id")
+                .single();
+            }
             if (insertRes.error) {
               insertRes = await supabase
                 .from("fatura_itens")
@@ -1033,7 +1085,10 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
                 .single();
             }
             qtyToApplyBase = qtyNum * factor;
-            if (insertRes.data) processedItemIds.add(String(insertRes.data.id));
+            if (insertRes.data) {
+              processedItemIds.add(String(insertRes.data.id));
+              updatedExactEntries.push({ id: insertRes.data.id, quantidade: qtyNum });
+            }
           }
 
           // 3. Atualizar Stock do Armazém e Margens/Preços (APENAS na aprovação do Admin)
@@ -1055,11 +1110,11 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
 
               if (qtyToApplyBase !== 0) {
                 const beforeStock = Number(prod.stock_armazem) || 0;
-                const afterStock = Math.round((beforeStock + qtyToApplyBase) * 1000) / 1000;
+                const afterStock = Math.round((beforeStock + qtyToApplyBase) * 10000) / 10000;
                 updateProdData.stock_armazem = afterStock;
 
                 const displayDiff = stockAlreadyApplied && oldItem
-                  ? Math.abs(qtyNum - (Number(oldItem.quantidade) || 0))
+                  ? Math.round(Math.abs(qtyNum - (Number(oldItem.quantidade) || 0)) * 10000) / 10000
                   : qtyNum;
 
                 await supabase.from("movimentacoes_stock").insert([
@@ -1118,7 +1173,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
                 .single();
               if (prod) {
                 const beforeStock = Number(prod.stock_armazem) || 0;
-                const afterStock = Math.round((beforeStock - qtyToRevertBase) * 1000) / 1000;
+                const afterStock = Math.round((beforeStock - qtyToRevertBase) * 10000) / 10000;
                 await supabase
                   .from("produtos")
                   .update({
@@ -1132,7 +1187,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
                     tipo: "saida",
                     quantidade: qtyToRevertBase,
                     display_qty: oldItem.quantidade,
-                    display_unit: oldItem.unidade_entrada || "un",
+                    display_unit: oldItem.unidade_compra || oldItem.unidade_entrada || "un",
                     unidade: prod.unidade_base || "un",
                     motivo: withStockBalanceTag(
                       `REMOÇÃO CONFERÊNCIA: Item removido da Fatura #${numero_fatura} [ref:${faturaId}]`,
@@ -1149,6 +1204,8 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
         }
       }
 
+      await saveFaturaExactQuantities(faturaId, updatedExactEntries, supabase, cache);
+
       clearFinanceCache();
       res.json({ success: true });
     } catch (error: any) {
@@ -1164,11 +1221,15 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
     const faturaId = req.params.id;
     try {
       // 1. Fetch invoice to check type, conference status, and items
-      const { data: fatura } = await supabase
+      const { data: rawFatura } = await supabase
         .from("faturas")
         .select("id, tipo, numero_fatura, status_pagamento, created_at, fatura_itens(*, produto:produtos(id, stock_armazem, unidade_base))")
         .eq("id", faturaId)
         .single();
+
+      const fatura = rawFatura
+        ? (await enrichFaturasWithExactQty([rawFatura], supabase, cache))[0]
+        : null;
 
       if (fatura && (fatura.tipo === "compra" || fatura.tipo === "entrada_stock")) {
         let shouldRevertStock = fatura.status_pagamento !== "em_conferencia";
@@ -1213,7 +1274,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
               ? Number(latestProd.stock_armazem)
               : Number(item.produto?.stock_armazem) || 0;
 
-            const afterStock = Math.round((currentStock - qtyBase) * 1000) / 1000;
+            const afterStock = Math.round((currentStock - qtyBase) * 10000) / 10000;
             await supabase
               .from("produtos")
               .update({ stock_armazem: afterStock })
@@ -1225,7 +1286,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
                 tipo: "saida",
                 quantidade: qtyBase,
                 display_qty: qtyEntrada,
-                display_unit: item.unidade_entrada || "un",
+                display_unit: item.unidade_compra || item.unidade_entrada || "un",
                 unidade: item.produto?.unidade_base || "un",
                 motivo: withStockBalanceTag(
                   `ELIMINAÇÃO: Stock removido após apagar Fatura #${fatura.numero_fatura || faturaId}`,
@@ -1240,6 +1301,7 @@ export function setupFinanceRoutes({ app, supabase, authenticateToken, upload, u
       }
 
       await supabase.from("fatura_itens").delete().eq("fatura_id", faturaId);
+      await removeFaturaExactQuantities(faturaId, supabase, cache);
       await supabase.from("movimentacoes_stock").delete().ilike("motivo", `%[ref:${faturaId}]%`);
       await supabase.from("movimentos_financeiros").delete().eq("fatura_id", faturaId);
       const { error: finMirrorErr } = await supabase

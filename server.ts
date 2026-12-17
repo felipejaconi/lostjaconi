@@ -103,6 +103,7 @@ const routesRouter = express.Router();
 let cacheInstance: any = null;
 let compressionMiddleware: express.RequestHandler | null = null;
 let routesReadyPromise: Promise<void> | null = null;
+let isDemoAuthHeader: ((req: any) => boolean) | null = null;
 
 const ensureRoutesReady = () => {
   if (!routesReadyPromise) {
@@ -123,6 +124,11 @@ const ensureRoutesReady = () => {
         { setupWmsRoutes },
         { setupConfigRoutes },
         { setupFleetRoutes },
+        {
+          isDemoPresentationUser,
+          transformDemoPayload,
+          buildDemoMutationResponse,
+        },
       ] = await Promise.all([
         import("@supabase/supabase-js"),
         import("multer"),
@@ -139,12 +145,25 @@ const ensureRoutesReady = () => {
         import("./src/routes/wms"),
         import("./src/routes/config"),
         import("./src/routes/fleet"),
+        import("./src/lib/demoPresentation"),
       ]);
 
       const multer = (multerMod as any).default || multerMod;
       const jwt = (jwtMod as any).default || jwtMod;
       const NodeCache = (NodeCacheMod as any).default || NodeCacheMod;
       const compression = (compressionMod as any).default || compressionMod;
+
+      isDemoAuthHeader = (req: any) => {
+        try {
+          const authHeader = req.headers?.authorization;
+          const token = authHeader && authHeader.split(" ")[1];
+          if (!token) return false;
+          const decoded = jwt.verify(token, JWT_SECRET);
+          return isDemoPresentationUser(decoded);
+        } catch {
+          return false;
+        }
+      };
 
       compressionMiddleware = compression() as any;
       const cache = new NodeCache({ stdTTL: 60 });
@@ -270,6 +289,20 @@ const ensureRoutesReady = () => {
             name: authInfo.name ?? user.name,
             role: authInfo.role ?? user.role,
           };
+
+          if (isDemoPresentationUser(req.user)) {
+            if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+              return res.json(buildDemoMutationResponse(req));
+            }
+            const originalJson = res.json.bind(res);
+            res.json = (body: any) => {
+              if (res.statusCode >= 200 && res.statusCode < 300) {
+                return originalJson(transformDemoPayload(req.originalUrl || req.path, body));
+              }
+              return originalJson(body);
+            };
+          }
+
           next();
         });
       };
@@ -316,7 +349,11 @@ app.use("/api", async (req: any, res: any, next: any) => {
 
   try {
     await ensureRoutesReady();
-    if (["POST", "PUT", "DELETE", "PATCH"].includes(req.method) && cacheInstance) {
+    if (
+      ["POST", "PUT", "DELETE", "PATCH"].includes(req.method) &&
+      cacheInstance &&
+      !(isDemoAuthHeader && isDemoAuthHeader(req))
+    ) {
       cacheInstance.flushAll();
     }
     next();

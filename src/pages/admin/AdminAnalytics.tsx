@@ -17,6 +17,7 @@ import {
 import Swal from "sweetalert2";
 import api from "../../lib/api";
 import { supabase } from "../../lib/supabase";
+import { useAuth } from "../../context/AuthContext";
 import { BrandTitle } from "../../components/BrandTitle";
 import {
   BarChart,
@@ -45,6 +46,7 @@ const consumoMemoryCache = new Map<string, any[]>();
 
 export default function AdminAnalytics() {
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [selectedDate, setSelectedDate] = useState(() => {
     const d = new Date();
@@ -52,7 +54,8 @@ export default function AdminAnalytics() {
     return d;
   });
 
-  const cacheKey = `${selectedDate.getFullYear()}-${selectedDate.getMonth()}`;
+  const userScope = user?.id ? String(user.id) : "anon";
+  const cacheKey = `${userScope}:${selectedDate.getFullYear()}-${selectedDate.getMonth()}`;
   const cachedInitial = consumoMemoryCache.get(cacheKey);
 
   const [data, setData] = useState<any[]>(() => cachedInitial || []);
@@ -75,7 +78,7 @@ export default function AdminAnalytics() {
   const fetchAnalytics = (force = false) => {
     const month = selectedDate.getMonth();
     const year = selectedDate.getFullYear();
-    const key = `${year}-${month}`;
+    const key = `${userScope}:${year}-${month}`;
 
     if (!force && consumoMemoryCache.has(key)) {
       setData(consumoMemoryCache.get(key)!);

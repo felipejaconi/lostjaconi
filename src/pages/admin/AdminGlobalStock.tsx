@@ -279,9 +279,26 @@ export default function AdminGlobalStock() {
   }, [products, draftMoveFilter.productQuery, draftMoveFilter.produtoId]);
 
   const buildMovementGroups = React.useCallback((list: any[]) => {
+    const sortedList = [...list].sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
     const groups: Record<string, any> = {};
+    const sessionsByBaseKey: Record<string, Array<{ groupKey: string; lastTimeMs: number }>> = {};
 
-    list.forEach((m) => {
+    const resolveSessionGroupKey = (baseKey: string, itemTimeMs: number, maxGapMs: number) => {
+      const sessions = sessionsByBaseKey[baseKey] || (sessionsByBaseKey[baseKey] = []);
+      const lastSession = sessions[sessions.length - 1];
+      if (lastSession && Math.abs(lastSession.lastTimeMs - itemTimeMs) <= maxGapMs) {
+        lastSession.lastTimeMs = itemTimeMs;
+        return lastSession.groupKey;
+      }
+      const groupKey = `${baseKey}__s${sessions.length + 1}`;
+      sessions.push({ groupKey, lastTimeMs: itemTimeMs });
+      return groupKey;
+    };
+
+    sortedList.forEach((m) => {
+      const itemTimeMs = new Date(m.created_at).getTime() || 0;
       const date = new Date(m.created_at).toDateString();
       let groupKey = "";
       let displayTitle = "";
@@ -295,7 +312,8 @@ export default function AdminGlobalStock() {
         const refMatch = m.motivo?.match(/\[ref:([^\]]+)\]/i);
         if (faturaMatch) {
           const faturaNum = faturaMatch[1];
-          groupKey = refMatch ? `entrada_fatura_ref_${refMatch[1]}` : `entrada_fatura_${faturaNum}_${date}`;
+          const baseKey = refMatch ? `entrada_fatura_ref_${refMatch[1]}` : `entrada_fatura_${faturaNum}_${date}`;
+          groupKey = resolveSessionGroupKey(baseKey, itemTimeMs, 5 * 60 * 1000);
           displayTitle = `Entrada Fatura #${faturaNum}`;
         } else {
           groupKey = `entrada_outros_${m.id}`;
@@ -307,7 +325,12 @@ export default function AdminGlobalStock() {
       } else {
         if (m.user_target_id) {
           const storeName = stores.find((s) => String(s.id) === String(m.user_target_id))?.name || "Loja";
-          groupKey = `saida_loja_${m.user_target_id}_${date}`;
+          const pedidoMatch = cleanMotivo.match(/Pedido\s*#?\s*([a-f0-9]{8}-[a-f0-9-]+|\d+)/i);
+          const baseKey = pedidoMatch
+            ? `saida_loja_${m.user_target_id}_ped_${pedidoMatch[1]}`
+            : `saida_loja_${m.user_target_id}_noorder_${date}`;
+          const maxGapMs = pedidoMatch ? 5 * 60 * 1000 : 2 * 60 * 1000;
+          groupKey = resolveSessionGroupKey(baseKey, itemTimeMs, maxGapMs);
           displayTitle = `Saída para ${storeName}`;
         } else {
           groupKey = `saida_outros_${m.id}`;

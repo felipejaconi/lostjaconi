@@ -33,6 +33,8 @@ export default function AdminUsers({ filterRole }: { filterRole?: string }) {
       let data = res.data as any[];
       
       data = data.filter((u: any) => {
+         const isDemoUser = String(u.email || "").trim().toLowerCase() === "jaconiweb@gmail.com";
+         if (isDemoUser) return false;
          const isTecnico = u.name?.toLowerCase().includes("tecnico") || u.email?.toLowerCase().includes("tecnico") || u.role?.toLowerCase() === "tecnico";
          if (isTecnico) {
              const currentUserIsTecnico = currentUser?.name?.toLowerCase().includes("tecnico") || currentUser?.email?.toLowerCase().includes("tecnico") || currentUser?.role?.toLowerCase() === "tecnico";
