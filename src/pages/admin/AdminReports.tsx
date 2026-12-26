@@ -24,7 +24,7 @@ import Swal from "sweetalert2";
 import { motion } from "motion/react";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import { printFinancialReport } from "../../lib/printFinancialReport";
+import { printFinancialReport, type AppliedReportFilter } from "../../lib/printFinancialReport";
 import { cn } from "../../lib/utils";
 import { SearchableCombobox } from "../../components/ui/SearchableCombobox";
 import { BrandTitle } from "../../components/BrandTitle";
@@ -853,7 +853,6 @@ export default function AdminReports({ embedded = false }: { embedded?: boolean 
             fornecedorIban,
             numFaturaStr,
             calcTotal.toFixed(2),
-            calcPendente.toFixed(2),
             observacoesTexto,
             ""
           ];
@@ -894,11 +893,10 @@ export default function AdminReports({ embedded = false }: { embedded?: boolean 
           "IBAN",
           "Nº Fatura",
           "Total (€)",
-          "Pendente (€)",
           "Observações",
           "Estado"
         ];
-        numericColumns = [5, 6];
+        numericColumns = [5];
         rows = matchedItems.map((it) => it.exportRow);
         totalRow = [
           "",
@@ -907,7 +905,6 @@ export default function AdminReports({ embedded = false }: { embedded?: boolean 
           "",
           "TOTAL CALCULADO",
           totalValor.toFixed(2),
-          totalPendente.toFixed(2),
           "",
           ""
         ];
@@ -1787,16 +1784,105 @@ export default function AdminReports({ embedded = false }: { embedded?: boolean 
         const exportRows = computed.totalRow ? [...computed.rows, computed.totalRow] : computed.rows;
 
         if (format === "pdf") {
+          const appliedFilters: AppliedReportFilter[] = [];
+          const isInvoiceType = ["pagar", "faturas_pagas"].includes(exportFilters.reportType);
+          const isCostMetaType = ["pagar", "faturas_pagas", "iva_credito"].includes(exportFilters.reportType);
+          const isSupplierType = ["pagar", "faturas_pagas", "iva_credito", "fornecedores"].includes(exportFilters.reportType);
+
+          if (isInvoiceType && exportFilters.invoiceDateMode && exportFilters.invoiceDateMode !== "todos") {
+            appliedFilters.push({
+              label: "Período do Relatório",
+              value: exportFilters.invoiceDateMode === "emissao" ? "Emissão" : "Vencimento"
+            });
+          } else if (isInvoiceType && (exportFilters.startDate || exportFilters.endDate)) {
+            appliedFilters.push({
+              label: "Período do Relatório",
+              value: "Emissão ou Vencimento"
+            });
+          }
+
+          if (exportFilters.startDate) {
+            appliedFilters.push({
+              label: "Data Inicial",
+              value: formatIsoInputDate(exportFilters.startDate)
+            });
+          }
+
+          if (exportFilters.endDate) {
+            appliedFilters.push({
+              label: "Data Final",
+              value: formatIsoInputDate(exportFilters.endDate)
+            });
+          }
+
+          if (isInvoiceType && exportFilters.empresa && exportFilters.empresa !== "todos") {
+            appliedFilters.push({
+              label: "Empresa",
+              value: exportFilters.empresa
+            });
+          }
+
+          if (isCostMetaType && exportFilters.centroCusto && exportFilters.centroCusto !== "todos") {
+            const foundCC = centroCustoOptions.find((o) => String(o.id) === String(exportFilters.centroCusto));
+            appliedFilters.push({
+              label: "Centro de Custo",
+              value: foundCC ? foundCC.nome : exportFilters.centroCusto.replace(/^(cc:|loja:|custom:)/, "")
+            });
+          }
+
+          if (isCostMetaType && exportFilters.contaAnalise && exportFilters.contaAnalise !== "todos") {
+            appliedFilters.push({
+              label: "Conta de Análise",
+              value: exportFilters.contaAnalise
+            });
+          }
+
+          if (exportFilters.entity && exportFilters.entity !== "todos") {
+            const opts = getEntityOptionsForType(exportFilters.reportType);
+            const foundEnt = opts.find((o) => String(o.id) === String(exportFilters.entity));
+            appliedFilters.push({
+              label: isSupplierType ? "Fornecedor" : "Loja",
+              value: foundEnt ? foundEnt.nome : exportFilters.entity
+            });
+          }
+
+          if (
+            exportFilters.status &&
+            exportFilters.status !== "todos" &&
+            !["iva_credito", "consumo_lojas", "fornecedores", "faturas_pagas", "fechos"].includes(exportFilters.reportType)
+          ) {
+            const statusLabel =
+              exportFilters.reportType === "pagar"
+                ? exportFilters.status === "pago"
+                  ? "Pagos"
+                  : "Pendentes"
+                : exportFilters.status === "pago"
+                ? "Recebidos"
+                : "A Receber";
+            appliedFilters.push({
+              label: "Estado de Pagamento",
+              value: statusLabel
+            });
+          }
+
+          if (activeQuickSearch && activeQuickSearch.trim()) {
+            appliedFilters.push({
+              label: "Pesquisa",
+              value: activeQuickSearch.trim()
+            });
+          }
+
           printFinancialReport({
             title: computed.title,
             headers: computed.headers,
             data: exportRows,
+            appliedFilters,
             numericColumns: computed.numericColumns,
-            handwriteColumns: reportType === "pagar" ? [8] : undefined,
+            handwriteColumns: reportType === "pagar" ? [7] : undefined,
             orientation: reportType === "pagar" ? "landscape" : "portrait",
             columnWidths:
               reportType === "pagar"
-                ? ["7.5%", "7.5%", "19%", "19.5%", "10.5%", "8%", "8.5%", "11.5%", "8%"]
+                ? ["7.5%", "7.5%", "21.5%", "20.5%", "11.5%", "8%", "15.5%", "8%"]
                 : undefined,
             docNumber: `FIN-${new Date().getFullYear()}-${reportType.toUpperCase()}`,
             footerNotes: "Relatório Financeiro gerado pelo sistema ERP Lost Wind."

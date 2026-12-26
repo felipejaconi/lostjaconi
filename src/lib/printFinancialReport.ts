@@ -1,3 +1,8 @@
+export interface AppliedReportFilter {
+  label: string;
+  value: string;
+}
+
 export interface PrintFinancialReportOptions {
   title: string;
   docNumber?: string;
@@ -6,6 +11,7 @@ export interface PrintFinancialReportOptions {
   origemArmazem?: string;
   recipientName?: string;
   recipientEmail?: string;
+  appliedFilters?: AppliedReportFilter[];
   headers: string[];
   data: (string | number)[][];
   numericColumns?: number[];
@@ -25,6 +31,7 @@ export function printFinancialReport({
   origemArmazem = "Armazém Central",
   recipientName,
   recipientEmail,
+  appliedFilters,
   headers,
   data,
   numericColumns,
@@ -154,9 +161,9 @@ export function printFinancialReport({
           box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
         }
         
-        .header-compact { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: ${isLandscape ? "8px" : "16px"}; border-bottom: 1px solid #e2e8f0; padding-bottom: ${isLandscape ? "6px" : "12px"}; }
+        .header-compact { display: flex; justify-content: space-between; align-items: flex-start; gap: ${isLandscape ? "14px" : "10px"}; margin-bottom: ${isLandscape ? "8px" : "14px"}; border-bottom: 1px solid #e2e8f0; padding-bottom: ${isLandscape ? "8px" : "10px"}; }
         
-        .company-details { display: flex; gap: ${isLandscape ? "8px" : "10px"}; align-items: flex-start; }
+        .company-details { display: flex; gap: ${isLandscape ? "8px" : "10px"}; align-items: flex-start; flex-shrink: 0; }
         .logo-img { width: ${isLandscape ? "28px" : "35px"}; height: ${isLandscape ? "28px" : "35px"}; object-fit: contain; }
         
         .brand-text-container { display: flex; flex-direction: column; gap: ${isLandscape ? "3px" : "6px"}; }
@@ -167,16 +174,58 @@ export function printFinancialReport({
         .company-info { font-size: ${isLandscape ? "8px" : "9px"}; color: #64748b; line-height: 1.25; }
         .company-name-text { font-size: ${isLandscape ? "10px" : "11px"}; font-weight: 700; color: #0f172a; margin-bottom: 1px; }
 
-        .recipient-box { flex: 1; margin: 0 20px; font-size: 9px; color: #475569; border-left: 1px solid #e2e8f0; padding-left: 20px; }
+        .recipient-box { flex: 1; min-width: 0; margin: 0 12px; font-size: 9px; color: #475569; border-left: 1px solid #e2e8f0; padding-left: 14px; }
         .recipient-title { font-size: 9px; font-weight: 600; text-transform: uppercase; color: #94a3b8; margin-bottom: 4px; }
         .recipient-name { font-size: 12px; font-weight: 700; color: #0f172a; margin-bottom: 2px; }
 
-        .doc-meta { text-align: right; min-width: 140px; }
+        .doc-meta { text-align: right; min-width: 140px; flex-shrink: 0; }
         .doc-type { font-size: ${isLandscape ? "10.5px" : "11px"}; font-weight: 700; color: #0f172a; text-transform: uppercase; letter-spacing: -0.02em; margin-bottom: 2px; }
         .doc-number { font-size: ${isLandscape ? "9px" : "10px"}; font-weight: 600; color: #3b82f6; margin-bottom: ${isLandscape ? "3px" : "8px"}; }
         
         .doc-info-grid { display: grid; grid-template-columns: auto auto; text-align: right; gap: 2px 8px; font-size: ${isLandscape ? "8.5px" : "9px"}; color: #64748b; justify-content: end; }
         .doc-info-val { font-weight: 600; color: #1e293b; }
+
+        .applied-filters-bar {
+          flex: 1;
+          min-width: 0;
+          align-self: center;
+          padding: ${isLandscape ? "5px 10px" : "5px 8px"};
+          background-color: #f8fafc;
+          border: 1px solid #cbd5e1;
+          border-radius: 4px;
+          text-align: center;
+          page-break-inside: avoid;
+          break-inside: avoid;
+        }
+        .applied-filters-title {
+          font-size: ${isLandscape ? "7px" : "7.5px"};
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          color: #64748b;
+          margin-bottom: 3px;
+        }
+        .applied-filters-list {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: center;
+          gap: 2px 12px;
+          font-size: ${isLandscape ? "8px" : "8px"};
+          line-height: 1.3;
+        }
+        .applied-filter-item {
+          display: inline-flex;
+          align-items: baseline;
+          gap: 3px;
+        }
+        .applied-filter-label {
+          font-weight: 600;
+          color: #475569;
+        }
+        .applied-filter-value {
+          font-weight: 700;
+          color: #0f172a;
+        }
 
         .items-table { width: 100%; border-collapse: collapse; margin-bottom: ${isLandscape ? "6px" : "15px"}; border: 1px solid #94a3b8; ${hasFixedCols ? "table-layout: fixed;" : ""} }
         .items-table thead { background-color: #f1f5f9; display: table-header-group; }
@@ -231,7 +280,24 @@ export function printFinancialReport({
           </div>
 
           ${
-            recipientName
+            Array.isArray(appliedFilters) && appliedFilters.length > 0
+              ? `
+          <div class="applied-filters-bar">
+            <div class="applied-filters-title">Filtros Aplicados</div>
+            <div class="applied-filters-list">
+              ${appliedFilters
+                .map(
+                  (f) => `
+                <div class="applied-filter-item">
+                  <span class="applied-filter-label">${escapeHtml(f.label)}:</span>
+                  <span class="applied-filter-value">${escapeHtml(f.value)}</span>
+                </div>`
+                )
+                .join("")}
+            </div>
+          </div>
+          `
+              : recipientName
               ? `
           <div class="recipient-box">
             <div class="recipient-title">Destinatário / Descarga</div>
