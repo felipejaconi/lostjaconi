@@ -12,6 +12,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 // Lazy load large dashboard components
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const StoreDashboard = lazy(() => import("./pages/StoreDashboard"));
+const GerenteDashboard = lazy(() => import("./pages/GerenteDashboard"));
 
 const LoadingFallback = () => (
   <div className="h-full w-full bg-black/20 flex items-center justify-center">
@@ -109,6 +110,7 @@ const HomeRoute = () => {
   const { user } = useAuth();
 
   if (user) {
+    if (user.role === "gerente") return <Navigate to="/gerente" />;
     if (user.role === "admin" || user.role === "armazem") return <Navigate to="/admin" />;
     return <Navigate to="/store" />;
   }
@@ -140,6 +142,15 @@ export default function App() {
                 element={
                   <ProtectedRoute role="loja">
                     <StoreDashboard />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/gerente/*"
+                element={
+                  <ProtectedRoute role={["gerente", "admin"]}>
+                    <GerenteDashboard />
                   </ProtectedRoute>
                 }
               />

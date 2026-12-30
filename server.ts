@@ -124,11 +124,13 @@ const ensureRoutesReady = () => {
         { setupWmsRoutes },
         { setupConfigRoutes },
         { setupFleetRoutes },
+        { setupGerenteRoutes },
         {
           isDemoPresentationUser,
           transformDemoPayload,
           buildDemoMutationResponse,
         },
+        { isGerenteGeralUser, getEffectiveRole },
       ] = await Promise.all([
         import("@supabase/supabase-js"),
         import("multer"),
@@ -145,7 +147,9 @@ const ensureRoutesReady = () => {
         import("./src/routes/wms"),
         import("./src/routes/config"),
         import("./src/routes/fleet"),
+        import("./src/routes/gerente"),
         import("./src/lib/demoPresentation"),
+        import("./src/lib/gerenteAuth"),
       ]);
 
       const multer = (multerMod as any).default || multerMod;
@@ -287,8 +291,24 @@ const ensureRoutesReady = () => {
             ...user,
             email: authInfo.email ?? user.email,
             name: authInfo.name ?? user.name,
-            role: authInfo.role ?? user.role,
+            role: getEffectiveRole({
+              email: authInfo.email ?? user.email,
+              role: authInfo.role ?? user.role,
+            }),
           };
+
+          if (isGerenteGeralUser(req.user)) {
+            const reqPath = String(req.originalUrl || req.path || "").split("?")[0];
+            if (
+              ["POST", "PUT", "PATCH", "DELETE"].includes(req.method) &&
+              !reqPath.startsWith("/api/gerente/") &&
+              reqPath !== "/api/profile"
+            ) {
+              return res.status(403).json({
+                error: "Acesso exclusivo de consulta e apresentações para o Gerente Geral.",
+              });
+            }
+          }
 
           if (isDemoPresentationUser(req.user)) {
             if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
@@ -328,6 +348,7 @@ const ensureRoutesReady = () => {
       setupWmsRoutes(routeDependencies);
       setupConfigRoutes(routeDependencies);
       setupFleetRoutes(routeDependencies);
+      setupGerenteRoutes(routeDependencies);
     })();
   }
   return routesReadyPromise;

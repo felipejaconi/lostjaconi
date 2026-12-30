@@ -44,7 +44,10 @@ export default function LoginPage() {
           popup: "border border-black rounded-[2rem] shadow-2xl",
         }
       }).then(() => {
-        if (response.data.user.role === "admin") {
+        const userRole = response.data.user.role;
+        if (userRole === "gerente") {
+          navigate("/gerente");
+        } else if (userRole === "admin" || userRole === "armazem") {
           navigate("/admin");
         } else {
           navigate("/store");

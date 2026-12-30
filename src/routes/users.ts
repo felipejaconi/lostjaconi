@@ -2,6 +2,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { isDemoPresentationUser } from '../lib/demoPresentation';
+import { getEffectiveRole, isGerenteGeralUser } from '../lib/gerenteAuth';
 
 export function setupUsersRoutes({ app, supabase, authenticateToken, upload, uploadToSupabase, JWT_SECRET, cache }: any) {
   // Users Management (Admin)
@@ -9,7 +10,11 @@ export function setupUsersRoutes({ app, supabase, authenticateToken, upload, upl
     if (!["admin", "armazem"].includes(req.user.role)) return res.sendStatus(403);
     try {
       const filterVisible = (list: any[]) =>
-        (list || []).filter((u: any) => !isDemoPresentationUser(u));
+        (list || [])
+          .filter((u: any) => !isDemoPresentationUser(u))
+          .map((u: any) =>
+            isGerenteGeralUser(u) ? { ...u, role: getEffectiveRole(u) } : u
+          );
 
       const cached = cache.get("admin_users");
       if (cached) return res.json(filterVisible(cached as any[]));

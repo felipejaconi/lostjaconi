@@ -1,6 +1,7 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { getEffectiveRole } from '../lib/gerenteAuth';
 
 export function setupAuthRoutes({ app, supabase, authenticateToken, upload, uploadToSupabase, JWT_SECRET, cache }: any) {
   // Test Supabase Connection
@@ -32,10 +33,11 @@ export function setupAuthRoutes({ app, supabase, authenticateToken, upload, uplo
   app.post("/api/login", async (req, res) => {
     const { email, password } = req.body;
     try {
+      const normalizedEmail = String(email || "").trim().toLowerCase();
       const { data: user, error } = await supabase
         .from("users")
         .select("*")
-        .eq("email", email)
+        .ilike("email", normalizedEmail)
         .single();
 
       if (error || !user)
@@ -45,10 +47,12 @@ export function setupAuthRoutes({ app, supabase, authenticateToken, upload, uplo
       if (!validPassword)
         return res.status(400).json({ message: "Senha incorreta" });
 
+      const effectiveRole = getEffectiveRole(user);
+
       const token = jwt.sign(
         {
           id: user.id,
-          role: user.role,
+          role: effectiveRole,
           name: user.name,
           email: user.email,
           avatar_url: user.avatar_url,
@@ -61,7 +65,7 @@ export function setupAuthRoutes({ app, supabase, authenticateToken, upload, uplo
         user: {
           id: user.id,
           name: user.name,
-          role: user.role,
+          role: effectiveRole,
           email: user.email,
           avatar_url: user.avatar_url,
         },
