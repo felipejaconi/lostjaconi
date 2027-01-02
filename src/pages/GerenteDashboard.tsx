@@ -8,18 +8,25 @@ import {
   RefreshCw,
   LogOut,
   Calendar,
+  Target,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { BrandName } from "../components/Logo";
 import api from "../lib/api";
-import { GerenteCobrancasData, GerenteOverviewData, formatDatePt } from "./gerente/types";
+import {
+  GerenteCobrancasData,
+  GerenteGoalsData,
+  GerenteOverviewData,
+  formatDatePt,
+} from "./gerente/types";
 import GerenteOverviewTab from "./gerente/GerenteOverviewTab";
 import GerenteComparisonsTab from "./gerente/GerenteComparisonsTab";
 import GerenteRankingsTab from "./gerente/GerenteRankingsTab";
 import GerenteCobrancasTab from "./gerente/GerenteCobrancasTab";
 import GerentePresentationsTab from "./gerente/GerentePresentationsTab";
+import GerenteMetasTab from "./gerente/GerenteMetasTab";
 
-type TabId = "visao" | "comparacoes" | "rankings" | "cobrancas" | "slides";
+type TabId = "visao" | "comparacoes" | "rankings" | "cobrancas" | "metas" | "slides";
 
 function toIsoDate(d: Date): string {
   const y = d.getFullYear();
@@ -48,6 +55,9 @@ export default function GerenteDashboard() {
   const [cobrancasLoading, setCobrancasLoading] = useState(false);
   const [cobrancaStatus, setCobrancaStatus] = useState("aberto");
   const [cobrancaLojaId, setCobrancaLojaId] = useState("");
+
+  const [goals, setGoals] = useState<GerenteGoalsData | null>(null);
+  const [goalsLoading, setGoalsLoading] = useState(false);
 
   const fetchOverview = useCallback(async () => {
     setOverviewLoading(true);
@@ -83,6 +93,18 @@ export default function GerenteDashboard() {
     }
   }, [cobrancaStatus, cobrancaLojaId]);
 
+  const fetchGoals = useCallback(async () => {
+    setGoalsLoading(true);
+    try {
+      const res = await api.get<GerenteGoalsData>("/gerente/metas");
+      setGoals(res.data);
+    } catch {
+      // Handled visually in tab
+    } finally {
+      setGoalsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchOverview();
   }, [fetchOverview]);
@@ -90,6 +112,10 @@ export default function GerenteDashboard() {
   useEffect(() => {
     fetchCobrancas();
   }, [fetchCobrancas]);
+
+  useEffect(() => {
+    fetchGoals();
+  }, [fetchGoals]);
 
   const applyPreset = (preset: "mes" | "anterior" | "90d" | "ano") => {
     const today = new Date();
@@ -114,12 +140,14 @@ export default function GerenteDashboard() {
     { id: "comparacoes", label: "Comparações", icon: ArrowLeftRight },
     { id: "rankings", label: "Rankings", icon: Trophy },
     { id: "cobrancas", label: "Cobranças", icon: Wallet },
+    { id: "metas", label: "Metas", icon: Target },
     { id: "slides", label: "Slides", icon: Presentation },
   ];
 
   const handleRefreshAll = () => {
     fetchOverview();
     fetchCobrancas();
+    fetchGoals();
   };
 
   return (
@@ -144,7 +172,7 @@ export default function GerenteDashboard() {
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                     isActive
                       ? "bg-[#f9e100] text-zinc-950"
                       : "text-zinc-400 hover:text-white"
@@ -213,11 +241,14 @@ export default function GerenteDashboard() {
                 {activeTab === "comparacoes" && "Comparações"}
                 {activeTab === "rankings" && "Rankings & Tabelas"}
                 {activeTab === "cobrancas" && "Cobranças"}
+                {activeTab === "metas" && "Metas por Loja"}
                 {activeTab === "slides" && "Apresentações & Slides"}
               </h1>
               <p className="text-xs text-zinc-400 mt-1 tabular-nums">
                 {activeTab === "cobrancas"
                   ? "Contas a receber em aberto de todas as lojas junto ao Armazém Central"
+                  : activeTab === "metas"
+                  ? `Objetivos mensais e progresso real por unidade (${formatDatePt(startDate)} a ${formatDatePt(endDate)})`
                   : `Período selecionado: ${formatDatePt(startDate)} a ${formatDatePt(endDate)}`}
               </p>
             </div>
@@ -301,8 +332,20 @@ export default function GerenteDashboard() {
               )}
               {activeTab === "comparacoes" && <GerenteComparisonsTab data={overview} />}
               {activeTab === "rankings" && <GerenteRankingsTab data={overview} />}
+              {activeTab === "metas" && (
+                <GerenteMetasTab
+                  overview={overview}
+                  goals={goals}
+                  loading={goalsLoading}
+                  onGoalsChange={setGoals}
+                />
+              )}
               {activeTab === "slides" && (
-                <GerentePresentationsTab overview={overview} cobrancas={cobrancas} />
+                <GerentePresentationsTab
+                  overview={overview}
+                  cobrancas={cobrancas}
+                  goals={goals}
+                />
               )}
             </>
           ) : null}

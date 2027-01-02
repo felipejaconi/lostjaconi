@@ -10,6 +10,7 @@ import {
   listPresentations,
   updatePresentation,
 } from "../lib/gerentePresentationsStore";
+import { getGoalsState, saveStoreGoals } from "../lib/gerenteGoalsStore";
 
 const MONTH_SHORT = [
   "Jan",
@@ -1357,6 +1358,34 @@ export function setupGerenteRoutes({ app, supabase, authenticateToken, cache }: 
       const removed = await deletePresentation(req.params.id, supabase, cache);
       if (!removed) return res.status(404).json({ error: "Apresentação não encontrada." });
       res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // --- 4. METAS POR LOJA ---
+  app.get("/api/gerente/metas", authenticateToken, async (req: any, res: any) => {
+    if (!ensureGerenteOrAdmin(req, res)) return;
+    try {
+      const state = await getGoalsState(supabase, cache);
+      res.json(state);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.put("/api/gerente/metas", authenticateToken, async (req: any, res: any) => {
+    if (!ensureGerenteOrAdmin(req, res)) return;
+    try {
+      const state = await saveStoreGoals(
+        {
+          monthKey: typeof req.body?.monthKey === "string" ? req.body.monthKey : undefined,
+          metasPorLoja: req.body?.metasPorLoja || {},
+        },
+        supabase,
+        cache
+      );
+      res.json(state);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }

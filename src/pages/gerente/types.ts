@@ -278,3 +278,19 @@ export function formatDelta(pct: number | null | undefined, suffix = "%"): strin
   const sign = pct > 0 ? "+" : "";
   return `${sign}${pct.toFixed(1)}${suffix}`;
 }
+
+export interface StoreGoal {
+  lojaId: string;
+  metaVendas: number;
+  metaFoodCostPct: number;
+  metaResultado: number;
+  metaMaxAtrasoDias: number;
+  observacao?: string;
+}
+
+export interface GerenteGoalsData {
+  metasPorLoja: Record<string, StoreGoal>;
+  metasPorMes: Record<string, Record<string, StoreGoal>>;
+  updatedAt: string;
+}
+
